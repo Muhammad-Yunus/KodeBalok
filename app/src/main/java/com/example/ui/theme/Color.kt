@@ -1,0 +1,70 @@
+package com.example.ui.theme
+
+import androidx.compose.ui.graphics.Color
+
+// Brand & Screen Palette (Peach & Pink / Merah Muda theme)
+val BlockoliGreen = Color(0xFFEC4878)
+val BlockoliGreenFab = Color(0xFFDB2763)
+val BlockoliDarkGreen = Color(0xFF6B1D3F)
+val BlockoliMenuCircleGreen = Color(0xFF7A2248)
+val BlockoliMintLight = Color(0xFFFFD3B6)
+val BlockoliSkyBlue = Color(0xFFFFB2CA)
+val BlockoliDoodleTint = Color(0xFFE06C94)
+val BlockoliLimeCard = Color(0xFFFFDFC4)
+val BlockoliOrange = Color(0xFFFF7A59)
+val BlockoliTealHeader = Color(0xFFD63F6C)
+val BlockoliMintChipBg = Color(0xFFFFEDF2)
+val BlockoliSuccessGreen = Color(0xFF17C964)
+
+// Surfaces & Neutrals
+val PureWhite = Color(0xFFFFFFFF)
+val SidebarIceBg = Color(0xFFFFF6F3)
+val FlyoutFrostedBg = Color(0xEBFFFFFF)
+val TextPrimary = Color(0xFF1D1F21)
+val TextSecondary = Color(0xFF8E9297)
+val TextMuted = Color(0xFFB0B5BC)
+val BorderLight = Color(0xFFE5D2D9)
+val ClearButtonGray = Color(0xFFD9DADC)
+val UndoDisabledGray = Color(0xFFA8AAAC)
+val UndoActiveGray = Color(0xFF42464D)
+val ScrollbarTrackGray = Color(0xFFCACCCF)
+
+// Block Category Palette (exact from screenshots)
+val CatSetupSage = Color(0xFF84C47C)
+val CatSetupHighlight = Color(0xFFF5B700)
+val CatConditionalsBlue = Color(0xFF5AA9F8)
+val CatLoopsBlue = Color(0xFF5AA9F8)
+val CatLogicBlue = Color(0xFF4A89C8)
+val CatMathGreen = Color(0xFF0AA84F)
+val CatMathDarkGreen = Color(0xFF066E33)
+val CatTextGreen = Color(0xFF0AA84F)
+val CatTextDarkGreen = Color(0xFF066E33)
+val CatVariablesOrange = Color(0xFFF54E00)
+val CatArrayOrange = Color(0xFFF54E00)
+val CatFunctionRed = Color(0xFFEC2D2D)
+val CatIoPurple = Color(0xFFA87BC7)
+val CatIoChipPurple = Color(0xFF8E24AA)
+val CatTimeSlate = Color(0xFF607D8B)
+val CatSerialGray = Color(0xFF808285)
+val CatAiCharcoal = Color(0xFF3A3D3B)
+val CatEsp32Teal = Color(0xFF00897B)
+
+// Input Modules Palette
+val CatInputIndigo = Color(0xFF1E0E96)
+val CatInputLime = Color(0xFF15B52B)
+val CatInputPink = Color(0xFFF23878)
+val CatInputAmber = Color(0xFFFA8205)
+
+// Output Modules Palette
+val CatOutputCoral = Color(0xFFEB8383)
+val CatOutputServoOrange = Color(0xFFF5A623)
+val CatOutputOlive = Color(0xFFA69E63)
+val CatOutputBrown = Color(0xFFA8705C)
+
+// C++ Syntax Highlighting
+val SyntaxKeyword = Color(0xFFC52256)
+val SyntaxFunction = Color(0xFF2A62C9)
+val SyntaxNumber = Color(0xFF7B2CBF)
+val SyntaxString = Color(0xFF0E8A42)
+val SyntaxComment = Color(0xFF7D8590)
+val SyntaxLineNumber = Color(0xFF9EA4AB)

@@ -1,0 +1,16 @@
+<resources>
+    <string name="app_name">KodeBalok</string>
+    <string name="nickname_brand">KodeBalok</string>
+    <string name="nickname_title">Set Nickname</string>
+    <string name="nickname_subtitle">This is the last one!\nPlease set up a nickname to use</string>
+    <string name="nickname_label">Nickname</string>
+    <string name="action_next">Next</string>
+    <string name="sketch_list_title">Sketch List</string>
+    <string name="new_sketch">+ New Sketch</string>
+    <string name="load_file">Load File</string>
+    <string name="create_sketch_tooltip">Create a sketch!</string>
+    <string name="swipe_sideways">Swipe sideways</string>
+    <string name="view_sketch">view Sketch</string>
+    <string name="compile_successful">Compile Successful</string>
+    <string name="action_close">Close</string>
+</resources>

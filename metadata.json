@@ -1,0 +1,6 @@
+{
+  "name": "KodeBalok",
+  "description": "Visual block programming IDE for ESP32 with drag-and-drop sensor and GPIO blocks, live C++ code generation, compilation, serial monitor, and OTA firmware updates.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
