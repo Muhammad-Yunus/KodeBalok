@@ -1,0 +1,14 @@
+{
+  "name": "kodebalok-esp32-compiler",
+  "version": "1.0.0",
+  "description": "Production arduino-cli compilation server for KodeBalok ESP32 visual programming IDE",
+  "type": "module",
+  "main": "server.mjs",
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test test/*.test.mjs"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

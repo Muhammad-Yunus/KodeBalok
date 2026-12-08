@@ -395,7 +395,8 @@ object Esp32Compiler {
         // Stage 4: Remote arduino-cli Binary Compilation (if configured)
         val trimmedUrl = remoteCompilerUrl.trim()
         if (trimmedUrl.isNotEmpty()) {
-            val endpoint = trimmedUrl.trimEnd('/') + "/compile"
+            val cleanBase = trimmedUrl.trimEnd('/')
+            val endpoint = if (cleanBase.endsWith("/compile")) cleanBase else "$cleanBase/compile"
             pushLog(
                 "CLI",
                 CompileLogLevel.INFO,
@@ -451,7 +452,7 @@ object Esp32Compiler {
                         logs.add(makeLog("BIN", CompileLogLevel.SUCCESS, "Firmware binary built: ${bytes.size} bytes (${bytes.size / 1024} KB), MD5=$md5"))
                         val okResult = CompileResult(
                             success = true,
-                            title = "Compile Successful",
+                            title = "Compile Successful (.bin Ready)",
                             summary = "ESP32 binary built (${bytes.size / 1024} KB) for ${board.displayName}.",
                             issues = localIssues,
                             logs = logs.toList(),
@@ -501,7 +502,7 @@ object Esp32Compiler {
                     }
                     val res = CompileResult(
                         success = ok,
-                        title = if (ok) "Compile Successful" else "Compile Failed",
+                        title = if (ok && fwBytes != null) "Compile Successful (.bin Ready)" else if (ok) "Compile Successful" else "Compile Failed",
                         summary = serverLog.lines().firstOrNull()?.ifBlank { null }
                             ?: if (ok) "Firmware binary compiled via arduino-cli." else "Compilation failed on server.",
                         issues = localIssues,
@@ -516,7 +517,7 @@ object Esp32Compiler {
                     emit(
                         CompileProgressState(
                             isCompiling = false,
-                            stageLabel = if (ok) "Firmware Ready" else "Compilation Failed",
+                            stageLabel = if (ok) "Firmware Ready (.bin)" else "Compilation Failed",
                             progressFraction = 1f,
                             logs = logs.toList(),
                             result = res,
@@ -568,8 +569,8 @@ object Esp32Compiler {
         )
         val localResult = CompileResult(
             success = true,
-            title = "Compile Successful",
-            summary = "C++ AST & ESP32 pin checks passed (${lines.size} lines, ${board.displayName}).",
+            title = "Local Verification Passed",
+            summary = "C++ AST & ESP32 pin checks passed (${lines.size} lines, ${board.displayName}). Configure Compiler URL to build .bin.",
             issues = localIssues,
             logs = logs.toList(),
             requiredLibraries = requiredLibs,
@@ -580,7 +581,7 @@ object Esp32Compiler {
         emit(
             CompileProgressState(
                 isCompiling = false,
-                stageLabel = "Verification Complete",
+                stageLabel = "Verification Complete (No .bin)",
                 progressFraction = 1f,
                 logs = logs.toList(),
                 result = localResult,

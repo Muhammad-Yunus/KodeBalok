@@ -16,3 +16,6 @@
 local.properties
 .env
 debug.keystore
+
+# AI Studio temporary attachment assets (screenshots moved to docs/)
+public/assets/aistudio/
