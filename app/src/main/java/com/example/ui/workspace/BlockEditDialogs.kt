@@ -28,6 +28,8 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -37,8 +39,11 @@ import com.example.R
 import com.example.data.UserSettings
 import com.example.engine.CompileLogLevel
 import com.example.engine.CompileProgressState
+import com.example.engine.Esp32Compiler
+import com.example.engine.ServerLibraryInfo
 import com.example.model.*
 import com.example.ui.theme.*
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -630,67 +635,347 @@ fun CreateVariableOrArrayDialog(
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsDialog(
     settings: UserSettings,
     onSelectBoard: (Esp32Board) -> Unit,
-    onSaveCompilerUrl: (String) -> Unit,
+    onSaveCompilerConfig: (String, String) -> Unit,
     onDismiss: () -> Unit,
 ) {
     var compilerUrl by remember(settings.compilerServerUrl) { mutableStateOf(settings.compilerServerUrl) }
-    AlertDialog(
+    var compilerApiKey by remember(settings.compilerApiKey) { mutableStateOf(settings.compilerApiKey) }
+    var showApiKey by remember { mutableStateOf(false) }
+
+    val scope = rememberCoroutineScope()
+    var isChecking by remember { mutableStateOf(false) }
+    var statusMessage by remember { mutableStateOf<String?>(null) }
+    var statusIsError by remember { mutableStateOf(false) }
+    var serverLibraries by remember { mutableStateOf<List<ServerLibraryInfo>>(emptyList()) }
+    var newLibInput by remember { mutableStateOf("") }
+    var isInstallingLib by remember { mutableStateOf(false) }
+
+    fun refreshServerInfo() {
+        scope.launch {
+            isChecking = true
+            statusMessage = null
+            val res = Esp32Compiler.testServerConnection(compilerUrl, compilerApiKey)
+            res.onSuccess { info ->
+                statusIsError = false
+                statusMessage = info.message
+                Esp32Compiler.fetchInstalledLibraries(compilerUrl, compilerApiKey)
+                    .onSuccess { libs -> serverLibraries = libs }
+            }.onFailure { err ->
+                statusIsError = true
+                statusMessage = err.message ?: "Connection failed"
+                serverLibraries = emptyList()
+            }
+            isChecking = false
+        }
+    }
+
+    Dialog(
         onDismissRequest = onDismiss,
-        containerColor = PureWhite,
-        title = { Text("ESP32 Target & Compiler Settings", fontWeight = FontWeight.Bold) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Target ESP32 Board", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                Esp32Board.entries.forEach { b ->
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Surface(
+            shape = RoundedCornerShape(22.dp),
+            color = PureWhite,
+            shadowElevation = 16.dp,
+            modifier = Modifier
+                .fillMaxWidth(0.84f)
+                .fillMaxHeight(0.88f)
+                .widthIn(max = 780.dp)
+                .heightIn(max = 560.dp),
+        ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                // Header
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(BlockoliGreen)
+                        .padding(horizontal = 20.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable { onSelectBoard(b) }
-                            .padding(vertical = 6.dp, horizontal = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        RadioButton(selected = settings.board == b, onClick = { onSelectBoard(b) })
-                        Spacer(Modifier.width(6.dp))
-                        Column {
-                            Text(b.displayName, fontWeight = FontWeight.Medium, fontSize = 14.sp)
-                            Text(b.fqbn, fontSize = 11.sp, color = TextSecondary)
+                        Icon(Icons.Rounded.Settings, contentDescription = null, tint = PureWhite)
+                        Text(
+                            text = "ESP32 Target & Compiler Settings",
+                            fontFamily = InterFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 16.sp,
+                            color = PureWhite,
+                        )
+                    }
+                    IconButton(onClick = onDismiss, modifier = Modifier.size(34.dp)) {
+                        Icon(Icons.Rounded.Close, contentDescription = "Close", tint = PureWhite)
+                    }
+                }
+
+                // Body (Two columns in landscape)
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(18.dp),
+                    horizontalArrangement = Arrangement.spacedBy(18.dp),
+                ) {
+                    // Left column: Board + URL + Auth Key
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text("Target ESP32 Board", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = TextPrimary)
+                        Esp32Board.entries.forEach { b ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (settings.board == b) BlockoliMintChipBg else SidebarIceBg)
+                                    .clickable { onSelectBoard(b) }
+                                    .padding(vertical = 5.dp, horizontal = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                RadioButton(selected = settings.board == b, onClick = { onSelectBoard(b) })
+                                Spacer(Modifier.width(4.dp))
+                                Column {
+                                    Text(b.displayName, fontWeight = FontWeight.Medium, fontSize = 13.sp)
+                                    Text(b.fqbn, fontSize = 11.sp, color = TextSecondary)
+                                }
+                            }
+                        }
+
+                        OutlinedTextField(
+                            value = compilerUrl,
+                            onValueChange = { compilerUrl = it },
+                            label = { Text("arduino-cli Server URL (Optional)") },
+                            placeholder = { Text("http://192.168.1.50:8080") },
+                            singleLine = true,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("settings_compiler_url_input"),
+                        )
+
+                        OutlinedTextField(
+                            value = compilerApiKey,
+                            onValueChange = { compilerApiKey = it },
+                            label = { Text("Server API Key (Optional)") },
+                            placeholder = { Text("X-API-Key / Bearer token") },
+                            singleLine = true,
+                            visualTransformation = if (showApiKey) VisualTransformation.None else PasswordVisualTransformation(),
+                            trailingIcon = {
+                                IconButton(onClick = { showApiKey = !showApiKey }) {
+                                    Icon(
+                                        imageVector = if (showApiKey) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                        contentDescription = "Toggle API key visibility",
+                                    )
+                                }
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("settings_api_key_input"),
+                        )
+
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            OutlinedButton(
+                                onClick = { refreshServerInfo() },
+                                enabled = !isChecking && compilerUrl.isNotBlank(),
+                                modifier = Modifier.testTag("settings_test_connection_button"),
+                            ) {
+                                if (isChecking) {
+                                    CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+                                    Spacer(Modifier.width(6.dp))
+                                } else {
+                                    Icon(Icons.Rounded.WifiFind, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                }
+                                Text("Test Connection", fontSize = 12.sp)
+                            }
+                            statusMessage?.let { msg ->
+                                Text(
+                                    text = msg,
+                                    fontSize = 11.5.sp,
+                                    color = if (statusIsError) CatFunctionRed else BlockoliSuccessGreen,
+                                    fontWeight = FontWeight.Medium,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                        }
+                    }
+
+                    // Right column: Arduino Library Lifecycle
+                    Column(
+                        modifier = Modifier
+                            .weight(0.95f)
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(SidebarIceBg)
+                            .border(1.dp, BorderLight, RoundedCornerShape(14.dp))
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column {
+                                Text("Server Arduino Libraries", fontWeight = FontWeight.Bold, fontSize = 13.5.sp, color = TextPrimary)
+                                Text(
+                                    text = "Missing #include libs also auto-install on compile.",
+                                    fontSize = 11.sp,
+                                    color = TextSecondary,
+                                )
+                            }
+                            CompileMetricChip("${serverLibraries.size} installed")
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            OutlinedTextField(
+                                value = newLibInput,
+                                onValueChange = { newLibInput = it },
+                                label = { Text("Install Library") },
+                                placeholder = { Text("e.g. ArduinoJson") },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Button(
+                                onClick = {
+                                    val libName = newLibInput.trim()
+                                    if (libName.isNotBlank()) {
+                                        scope.launch {
+                                            isInstallingLib = true
+                                            val res = Esp32Compiler.installServerLibrary(compilerUrl, compilerApiKey, libName)
+                                            res.onSuccess { msg ->
+                                                statusIsError = false
+                                                statusMessage = msg
+                                                newLibInput = ""
+                                                Esp32Compiler.fetchInstalledLibraries(compilerUrl, compilerApiKey)
+                                                    .onSuccess { serverLibraries = it }
+                                            }.onFailure { err ->
+                                                statusIsError = true
+                                                statusMessage = err.message ?: "Install failed"
+                                            }
+                                            isInstallingLib = false
+                                        }
+                                    }
+                                },
+                                enabled = !isInstallingLib && compilerUrl.isNotBlank() && newLibInput.isNotBlank(),
+                                colors = ButtonDefaults.buttonColors(containerColor = BlockoliGreen),
+                                modifier = Modifier.height(48.dp),
+                            ) {
+                                Text(if (isInstallingLib) "..." else "Install", fontSize = 12.sp)
+                            }
+                        }
+
+                        if (serverLibraries.isEmpty()) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth(),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = if (compilerUrl.isBlank()) {
+                                        "Enter a compile-server URL and tap Test Connection to view & manage Arduino libraries."
+                                    } else {
+                                        "Tap Test Connection to load installed libraries from your compile-server."
+                                    },
+                                    fontSize = 12.sp,
+                                    color = TextSecondary,
+                                )
+                            }
+                        } else {
+                            LazyColumn(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                items(serverLibraries, key = { it.name }) { lib ->
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(PureWhite)
+                                            .border(1.dp, BorderLight, RoundedCornerShape(10.dp))
+                                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(lib.name, fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp, color = TextPrimary)
+                                            if (lib.version.isNotBlank()) {
+                                                Text("v${lib.version}", fontSize = 11.sp, color = TextSecondary)
+                                            }
+                                        }
+                                        IconButton(
+                                            onClick = {
+                                                scope.launch {
+                                                    val res = Esp32Compiler.uninstallServerLibrary(compilerUrl, compilerApiKey, lib.name)
+                                                    res.onSuccess { msg ->
+                                                        statusIsError = false
+                                                        statusMessage = msg
+                                                        Esp32Compiler.fetchInstalledLibraries(compilerUrl, compilerApiKey)
+                                                            .onSuccess { serverLibraries = it }
+                                                    }.onFailure { err ->
+                                                        statusIsError = true
+                                                        statusMessage = err.message ?: "Remove failed"
+                                                    }
+                                                }
+                                            },
+                                            modifier = Modifier.size(32.dp),
+                                        ) {
+                                            Icon(
+                                                Icons.Rounded.DeleteOutline,
+                                                contentDescription = "Uninstall ${lib.name}",
+                                                tint = TextSecondary,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
 
-                OutlinedTextField(
-                    value = compilerUrl,
-                    onValueChange = { compilerUrl = it },
-                    label = { Text("Remote arduino-cli Compile Server URL (Optional)") },
-                    placeholder = { Text("http://192.168.1.50:8080") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Text(
-                    text = "Leave blank to run built-in C++ syntax & ESP32 GPIO validation locally, or enter an arduino-cli compile endpoint to build .bin firmware for OTA.",
-                    fontSize = 11.sp,
-                    color = TextSecondary,
-                )
+                // Footer Buttons
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TextButton(onClick = onDismiss) { Text("Cancel") }
+                    Spacer(Modifier.width(8.dp))
+                    Button(
+                        onClick = {
+                            onSaveCompilerConfig(compilerUrl, compilerApiKey)
+                            onDismiss()
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = BlockoliGreen),
+                        modifier = Modifier.testTag("settings_save_button"),
+                    ) {
+                        Text("Save")
+                    }
+                }
             }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    onSaveCompilerUrl(compilerUrl)
-                    onDismiss()
-                },
-                colors = ButtonDefaults.buttonColors(containerColor = BlockoliGreen),
-            ) {
-                Text("Save")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Close") }
-        },
-    )
+        }
+    }
 }

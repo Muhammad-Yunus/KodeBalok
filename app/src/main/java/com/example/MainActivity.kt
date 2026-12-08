@@ -150,7 +150,7 @@ fun BlockoliApp(viewModel: BlockoliViewModel = viewModel()) {
                     SettingsDialog(
                         settings = uiState.settings,
                         onSelectBoard = { viewModel.updateBoard(it) },
-                        onSaveCompilerUrl = { viewModel.updateCompilerUrl(it) },
+                        onSaveCompilerConfig = { url, apiKey -> viewModel.updateCompilerConfig(url, apiKey) },
                         onDismiss = { viewModel.setSettingsDialogOpen(false) },
                     )
                 }
@@ -221,7 +221,7 @@ fun BlockoliApp(viewModel: BlockoliViewModel = viewModel()) {
                     onOpenSettings = { viewModel.setSettingsDialogOpen(true) },
                     onDismissSettings = { viewModel.setSettingsDialogOpen(false) },
                     onSelectBoard = { viewModel.updateBoard(it) },
-                    onSaveCompilerUrl = { viewModel.updateCompilerUrl(it) },
+                    onSaveCompilerConfig = { url, apiKey -> viewModel.updateCompilerConfig(url, apiKey) },
                     onScanDevices = { viewModel.scanDevices() },
                     onRefreshUsb = { viewModel.refreshUsb() },
                     onConnectUsb = { viewModel.connectUsb(it) },

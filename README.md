@@ -126,12 +126,13 @@ KodeBalok/
 │       │       └── viewmodel/
 │       │           └── BlockoliViewModel.kt     # Unidirectional MVVM StateFlow & undo/redo stack
 │       └── test/java/com/example/       # Unit & Robolectric tests
-├── compile-server/                      # Real ESP32 arduino-cli Firmware Build Backend
+├── compile-server/                      # Real ESP32 arduino-cli Firmware Build & Lifecycle Backend
 │   ├── Dockerfile                       # Node 20 + arduino-cli + esp32:esp32 core + 7 Arduino libs
-│   ├── docker-compose.yml               # Local / VPS one-command deployment
+│   ├── docker-compose.yml               # Local / VPS deployment with persistent library & cache volumes
+│   ├── openapi.mjs                      # OpenAPI 3.0.3 spec & interactive Swagger UI (/docs)
 │   ├── package.json
-│   ├── server.mjs                       # HTTP API (GET /health, GET /boards, POST /compile)
-│   └── test/server.test.mjs             # Node test suite for validation & binary picking
+│   ├── server.mjs                       # Authenticated HTTP API (Compile, Libraries, Cores, Jobs)
+│   └── test/server.test.mjs             # Node test suite for auth, Swagger, lifecycle & binary picking
 ├── docs/                                # App screenshots used in README
 ├── gradle/libs.versions.toml            # Centralized version catalog
 └── README.md
@@ -158,8 +159,8 @@ flowchart LR
     end
 
     subgraph Backend["compile-server (Docker · Node 20 · arduino-cli)"]
-        API["HTTP API (:8080)<br/>GET /health · POST /compile"]
-        CLI["arduino-cli + esp32:esp32 Core<br/>(xtensa/riscv32 GCC + Libraries)"]
+        API["Authenticated HTTP API (:8080)<br/>Swagger /docs · /compile · /libraries · /cores · /jobs"]
+        CLI["arduino-cli + esp32:esp32 Core<br/>(xtensa/riscv32 GCC + Persistent Libraries)"]
     end
 
     subgraph Device["ESP32 Hardware"]
@@ -170,7 +171,7 @@ flowchart LR
     VM --> Storage
     VM --> Cpp
     Cpp --> LocalCheck
-    LocalCheck -- "1. Compiler URL set:<br/>POST /compile (fqbn, code)" --> API
+    LocalCheck -- "1. X-API-Key + POST /compile<br/>(auto-installs missing libs)" --> API
     API --> CLI
     CLI -- "2. Compiled .ino.bin + MD5 + GCC logs" --> LocalCheck
     LocalCheck -- "3. Firmware bytes" --> DevMgr
@@ -231,14 +232,18 @@ cd compile-server
 # Run backend unit tests
 npm test
 
+# Optional: enable API Key authentication
+export API_KEY="your-strong-api-key"
+
 # Build and start the real arduino-cli ESP32 compiler via Docker Compose
 docker compose up -d --build
 
-# Verify server health & installed boards
+# Verify server health & open interactive Swagger UI
 curl http://localhost:8080/health
+# Browser: http://localhost:8080/docs (OpenAPI JSON: /openapi.json)
 ```
 
-> **Note:** First Docker image build downloads the `esp32:esp32` toolchain (~1 GB) and pre-warms the core cache so subsequent sketch compiles run in seconds.
+> **Note:** First Docker image build downloads the `esp32:esp32` toolchain (~1 GB) and pre-warms the core cache so subsequent sketch compiles run in seconds. Missing `#include` libraries are also auto-installed at runtime and persisted in Docker volumes (`arduino_user`, `arduino_cache`).
 
 ---
 
@@ -248,10 +253,9 @@ curl http://localhost:8080/health
 
 1. Push to `main`/`master` or trigger **KodeBalok Android CI Build** manually via `workflow_dispatch`.
 2. Download **`kodebalok-release-apk`** or **`kodebalok-debug-apk`** from **Actions → Artifacts** (both signed with `apksigner` v2/v3 and verified via `zipalign`).
-3. *(Optional)* For consistent Play Store / production signing, add repository secrets:
-   - `RELEASE_KEYSTORE_BASE64` (base64-encoded `.jks` with `keyAlias = "upload"`)
-   - `STORE_PASSWORD`
-   - `KEY_PASSWORD`
+3. *(Optional)* Add GitHub repository secrets:
+   - `RELEASE_KEYSTORE_BASE64` (base64-encoded `.jks` with `keyAlias = "upload"`), `STORE_PASSWORD`, `KEY_PASSWORD` — for production APK signing.
+   - `COMPILER_SERVER_URL` & `COMPILER_API_KEY` — baked into `BuildConfig` as default backend URL & API key so users don't have to enter them manually.
 4. Push a version tag (`git tag v1.0.0 && git push origin v1.0.0`) to automatically publish `.apk` & `.aab` to **GitHub Releases**.
 
 ### B. Deploy the ESP32 Compile Backend (Local LAN, VPS, or Cloud Run)
@@ -259,9 +263,11 @@ curl http://localhost:8080/health
 - **Local PC / Raspberry Pi / VPS (Docker):**
   ```bash
   cd compile-server
-  docker compose up -d --build
+  API_KEY=your-strong-api-key docker compose up -d --build
   ```
-  Then open **Settings** in KodeBalok and set **Compiler URL** to your server's reachable address (e.g., `http://192.168.1.50:8080`).
+  Then open **Settings** in KodeBalok, enter **Server URL** (e.g., `http://192.168.1.50:8080`) + **API Key**, and tap **Test Connection** to verify auth and manage installed Arduino libraries.
+
+- **Interactive API Docs (Swagger UI):** Visit `http://<host>:8080/docs` (spec at `/openapi.json`) to inspect and test `/compile`, `/libraries`, `/libraries/search`, `/libraries/install`, `/cores`, `/cores/update`, and `/jobs/{id}`.
 
 - **Google Cloud Run:**
   ```bash

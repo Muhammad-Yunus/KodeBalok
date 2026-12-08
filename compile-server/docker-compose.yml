@@ -8,6 +8,15 @@ services:
       - "8080:8080"
     environment:
       - PORT=8080
+      - API_KEY=${API_KEY:-}
       - MAX_CONCURRENT_COMPILES=2
       - COMPILE_TIMEOUT_MS=120000
+      - LIB_TIMEOUT_MS=90000
+    volumes:
+      - arduino_user:/opt/arduino-user
+      - arduino_cache:/opt/arduino-cache
     restart: unless-stopped
+
+volumes:
+  arduino_user:
+  arduino_cache:

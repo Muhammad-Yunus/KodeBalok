@@ -42,7 +42,7 @@ RUN mkdir -p /tmp/warmup/warmup \
     && rm -rf /tmp/warmup
 
 WORKDIR /app
-COPY package.json server.mjs ./
+COPY package.json server.mjs openapi.mjs ./
 
 EXPOSE 8080
 

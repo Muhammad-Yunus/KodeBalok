@@ -94,7 +94,7 @@ fun WorkspaceScreen(
     onOpenSettings: () -> Unit,
     onDismissSettings: () -> Unit,
     onSelectBoard: (Esp32Board) -> Unit,
-    onSaveCompilerUrl: (String) -> Unit,
+    onSaveCompilerConfig: (String, String) -> Unit,
     onScanDevices: () -> Unit,
     onRefreshUsb: () -> Unit,
     onConnectUsb: (UsbDevice) -> Unit,
@@ -821,7 +821,7 @@ fun WorkspaceScreen(
         SettingsDialog(
             settings = uiState.settings,
             onSelectBoard = onSelectBoard,
-            onSaveCompilerUrl = onSaveCompilerUrl,
+            onSaveCompilerConfig = onSaveCompilerConfig,
             onDismiss = onDismissSettings,
         )
     }

@@ -298,6 +298,13 @@ class BlockoliViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun updateCompilerConfig(url: String, apiKey: String) {
+        viewModelScope.launch {
+            prefsRepo.setCompilerConfig(url, apiKey)
+            showToast("Compiler settings & API key saved")
+        }
+    }
+
     fun updateEspEndpoint(ip: String, httpPort: String, otaPort: String) {
         viewModelScope.launch {
             prefsRepo.setEspEndpoint(ip, httpPort, otaPort)
@@ -583,6 +590,7 @@ class BlockoliViewModel(application: Application) : AndroidViewModel(application
         val programSnapshot = _uiState.value.program
         val codeSnapshot = _uiState.value.generatedCode
         val compilerUrl = _uiState.value.settings.compilerServerUrl
+        val compilerApiKey = _uiState.value.settings.compilerApiKey
         compileJob = viewModelScope.launch {
             _uiState.update {
                 it.copy(
@@ -599,6 +607,7 @@ class BlockoliViewModel(application: Application) : AndroidViewModel(application
                     program = programSnapshot,
                     sourceCode = codeSnapshot,
                     remoteCompilerUrl = compilerUrl,
+                    remoteApiKey = compilerApiKey,
                 ).collect { progressState ->
                     _uiState.update { state ->
                         state.copy(

@@ -1,4 +1,5 @@
 import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy
+import java.util.Properties
 
 plugins {
   alias(libs.plugins.android.application)
@@ -20,6 +21,23 @@ android {
     versionName = "1.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+    val dotEnv = Properties().apply {
+      val envFile = rootProject.file(".env")
+      if (envFile.exists()) {
+        envFile.inputStream().use { load(it) }
+      }
+    }
+    fun resolveEnv(key: String): String {
+      val raw = (dotEnv.getProperty(key) ?: System.getenv(key) ?: "")
+        .trim()
+        .removeSurrounding("\"")
+        .replace("\\", "\\\\")
+        .replace("\"", "\\\"")
+      return "\"$raw\""
+    }
+    buildConfigField("String", "COMPILER_SERVER_URL", resolveEnv("COMPILER_SERVER_URL"))
+    buildConfigField("String", "COMPILER_API_KEY", resolveEnv("COMPILER_API_KEY"))
   }
 
   // Do not remove or modify these signingConfigs. They are necessary for building, installing,
@@ -76,6 +94,8 @@ secrets {
   propertiesFileName = ".env"
   defaultPropertiesFileName = ".env.example"
   ignoreList.add("FIREBASE_APPCHECK_DEBUG_TOKEN")
+  ignoreList.add("COMPILER_SERVER_URL")
+  ignoreList.add("COMPILER_API_KEY")
 }
 
 googleServices { missingGoogleServicesStrategy = MissingGoogleServicesStrategy.WARN }

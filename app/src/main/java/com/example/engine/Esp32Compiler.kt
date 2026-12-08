@@ -6,6 +6,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -59,6 +60,19 @@ data class CompileProgressState(
     val progressFraction: Float = 0f,
     val logs: List<CompileLogLine> = emptyList(),
     val result: CompileResult? = null,
+)
+
+data class ServerLibraryInfo(
+    val name: String,
+    val version: String,
+    val sentence: String = "",
+)
+
+data class ServerHealthInfo(
+    val ok: Boolean,
+    val arduinoCli: String = "",
+    val authEnabled: Boolean = false,
+    val message: String = "",
 )
 
 object Esp32Compiler {
@@ -277,6 +291,7 @@ object Esp32Compiler {
         program: SketchProgram,
         sourceCode: String,
         remoteCompilerUrl: String,
+        remoteApiKey: String = "",
     ): Flow<CompileProgressState> = flow {
         val logs = mutableListOf<CompileLogLine>()
         val board = program.board()
@@ -410,11 +425,17 @@ object Esp32Compiler {
                     put("sketchName", program.name.replace(Regex("[^a-zA-Z0-9_-]"), "_").ifBlank { "kodebalok_sketch" })
                     put("code", sourceCode)
                     put("libraries", org.json.JSONArray(requiredLibs))
+                    put("autoInstallLibs", true)
                 }
-                val request = Request.Builder()
+                val reqBuilder = Request.Builder()
                     .url(endpoint)
                     .post(payload.toString().toRequestBody("application/json".toMediaType()))
-                    .build()
+                val trimmedKey = remoteApiKey.trim()
+                if (trimmedKey.isNotEmpty()) {
+                    reqBuilder.addHeader("X-API-Key", trimmedKey)
+                    reqBuilder.addHeader("Authorization", "Bearer $trimmedKey")
+                }
+                val request = reqBuilder.build()
 
                 client.newCall(request).execute().use { response ->
                     val bytes = response.body?.bytes() ?: ByteArray(0)
@@ -588,6 +609,146 @@ object Esp32Compiler {
             )
         )
     }.flowOn(Dispatchers.IO)
+
+    private fun normalizeBaseUrl(rawUrl: String): String {
+        return rawUrl.trim().trimEnd('/').removeSuffix("/compile").trimEnd('/')
+    }
+
+    private fun Request.Builder.withOptionalAuth(apiKey: String): Request.Builder {
+        val clean = apiKey.trim()
+        if (clean.isNotEmpty()) {
+            addHeader("X-API-Key", clean)
+            addHeader("Authorization", "Bearer $clean")
+        }
+        return this
+    }
+
+    suspend fun testServerConnection(baseUrl: String, apiKey: String): Result<ServerHealthInfo> = withContext(Dispatchers.IO) {
+        val base = normalizeBaseUrl(baseUrl)
+        if (base.isBlank()) return@withContext Result.failure(IllegalArgumentException("Compiler URL is empty"))
+        try {
+            val healthReq = Request.Builder().url("$base/health").get().build()
+            client.newCall(healthReq).execute().use { resp ->
+                val raw = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    return@withContext Result.failure(Exception("HTTP ${resp.code}: $raw"))
+                }
+                val json = JSONObject(raw)
+                val authEnabled = json.optBoolean("authEnabled", false)
+                val cli = json.optString("arduinoCli", "ready")
+
+                // Also verify auth on /boards if authEnabled or apiKey provided
+                if (authEnabled || apiKey.isNotBlank()) {
+                    val authCheckReq = Request.Builder()
+                        .url("$base/boards")
+                        .withOptionalAuth(apiKey)
+                        .get()
+                        .build()
+                    client.newCall(authCheckReq).execute().use { authResp ->
+                        if (authResp.code == 401) {
+                            return@withContext Result.failure(Exception("Server reachable, but API Key is invalid or missing (401)."))
+                        }
+                    }
+                }
+                Result.success(
+                    ServerHealthInfo(
+                        ok = json.optString("status") == "ok",
+                        arduinoCli = cli,
+                        authEnabled = authEnabled,
+                        message = "Connected ($cli${if (authEnabled) ", Auth OK" else ""})",
+                    )
+                )
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun fetchInstalledLibraries(baseUrl: String, apiKey: String): Result<List<ServerLibraryInfo>> = withContext(Dispatchers.IO) {
+        val base = normalizeBaseUrl(baseUrl)
+        if (base.isBlank()) return@withContext Result.failure(IllegalArgumentException("Compiler URL is empty"))
+        try {
+            val req = Request.Builder()
+                .url("$base/libraries")
+                .withOptionalAuth(apiKey)
+                .get()
+                .build()
+            client.newCall(req).execute().use { resp ->
+                val raw = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    return@withContext Result.failure(Exception("HTTP ${resp.code}: $raw"))
+                }
+                val json = JSONObject(raw)
+                val arr = json.optJSONArray("libraries")
+                val list = buildList {
+                    if (arr != null) {
+                        for (i in 0 until arr.length()) {
+                            val obj = arr.optJSONObject(i) ?: continue
+                            val name = obj.optString("name")
+                            if (name.isNotBlank()) {
+                                add(
+                                    ServerLibraryInfo(
+                                        name = name,
+                                        version = obj.optString("version", ""),
+                                        sentence = obj.optString("sentence", ""),
+                                    )
+                                )
+                            }
+                        }
+                    }
+                }
+                Result.success(list)
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun installServerLibrary(baseUrl: String, apiKey: String, name: String): Result<String> = withContext(Dispatchers.IO) {
+        val base = normalizeBaseUrl(baseUrl)
+        if (base.isBlank()) return@withContext Result.failure(IllegalArgumentException("Compiler URL is empty"))
+        try {
+            val bodyJson = JSONObject().put("name", name.trim()).toString()
+            val req = Request.Builder()
+                .url("$base/libraries/install")
+                .withOptionalAuth(apiKey)
+                .post(bodyJson.toRequestBody("application/json".toMediaType()))
+                .build()
+            client.newCall(req).execute().use { resp ->
+                val raw = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    val err = runCatching { JSONObject(raw).optString("error") }.getOrNull().orEmpty()
+                    return@withContext Result.failure(Exception(err.ifBlank { "HTTP ${resp.code}" }))
+                }
+                Result.success("Installed '$name'")
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun uninstallServerLibrary(baseUrl: String, apiKey: String, name: String): Result<String> = withContext(Dispatchers.IO) {
+        val base = normalizeBaseUrl(baseUrl)
+        if (base.isBlank()) return@withContext Result.failure(IllegalArgumentException("Compiler URL is empty"))
+        try {
+            val bodyJson = JSONObject().put("name", name.trim()).toString()
+            val req = Request.Builder()
+                .url("$base/libraries/uninstall")
+                .withOptionalAuth(apiKey)
+                .post(bodyJson.toRequestBody("application/json".toMediaType()))
+                .build()
+            client.newCall(req).execute().use { resp ->
+                val raw = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    val err = runCatching { JSONObject(raw).optString("error") }.getOrNull().orEmpty()
+                    return@withContext Result.failure(Exception(err.ifBlank { "HTTP ${resp.code}" }))
+                }
+                Result.success("Removed '$name'")
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
 
     private fun md5Hex(bytes: ByteArray): String {
         val digest = MessageDigest.getInstance("MD5").digest(bytes)
