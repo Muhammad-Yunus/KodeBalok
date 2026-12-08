@@ -9,10 +9,10 @@ on:
   workflow_dispatch:
     inputs:
       build_release:
-        description: "Build signed Release APK & AAB (requires signing secrets)"
+        description: "Build signed Release APK & AAB"
         type: boolean
         required: false
-        default: false
+        default: true
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -68,6 +68,26 @@ jobs:
       - name: Build Debug APK
         run: ./gradlew :app:assembleDebug --no-daemon
 
+      - name: Sign (v1/v2/v3) & verify Debug APK
+        run: |
+          BUILD_TOOLS_DIR=$(ls -d "${ANDROID_HOME:-/usr/local/lib/android/sdk}"/build-tools/* 2>/dev/null | sort -V | tail -n 1)
+          APK_PATH="app/build/outputs/apk/debug/app-debug.apk"
+          if [ -x "$BUILD_TOOLS_DIR/apksigner" ]; then
+            "$BUILD_TOOLS_DIR/apksigner" sign \
+              --ks debug.keystore \
+              --ks-key-alias androiddebugkey \
+              --ks-pass pass:android \
+              --key-pass pass:android \
+              --v1-signing-enabled true \
+              --v2-signing-enabled true \
+              --v3-signing-enabled true \
+              "$APK_PATH"
+            "$BUILD_TOOLS_DIR/apksigner" verify -v --print-certs "$APK_PATH"
+          fi
+          if [ -x "$BUILD_TOOLS_DIR/zipalign" ]; then
+            "$BUILD_TOOLS_DIR/zipalign" -c -p 4 "$APK_PATH"
+          fi
+
       - name: Upload Debug APK artifact
         uses: actions/upload-artifact@v4
         with:
@@ -79,7 +99,7 @@ jobs:
   build-release:
     name: Build Signed Release APK & AAB
     needs: build-debug
-    if: ${{ startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.build_release) }}
+    if: ${{ github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || inputs.build_release) }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -104,17 +124,33 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Decode release keystore & debug keystore
+      - name: Prepare release keystore & debug keystore
         env:
           RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          SECRET_STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          SECRET_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           KEYSTORE_B64="${RELEASE_KEYSTORE_BASE64:-$KEYSTORE_BASE64}"
-          if [ -z "$KEYSTORE_B64" ]; then
-            echo "::error::Missing RELEASE_KEYSTORE_BASE64 (or KEYSTORE_BASE64) secret for release signing."
-            exit 1
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$SECRET_STORE_PASSWORD" ] && [ -n "$SECRET_KEY_PASSWORD" ]; then
+            printf '%s' "$KEYSTORE_B64" | tr -d '[:space:]' | base64 -d > my-upload-key.jks
+            echo "STORE_PASSWORD=$SECRET_STORE_PASSWORD" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=$SECRET_KEY_PASSWORD" >> "$GITHUB_ENV"
+          else
+            echo "::warning::RELEASE_KEYSTORE_BASE64 secret not set. Generating a temporary CI release keystore (uninstall prior installs signed with another key before updating)."
+            TEMP_PASS=$(openssl rand -hex 16)
+            keytool -genkeypair -v \
+              -keystore my-upload-key.jks \
+              -storepass "$TEMP_PASS" \
+              -alias upload \
+              -keypass "$TEMP_PASS" \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=KodeBalok,O=KodeBalok,C=ID"
+            echo "STORE_PASSWORD=$TEMP_PASS" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=$TEMP_PASS" >> "$GITHUB_ENV"
           fi
-          printf '%s' "$KEYSTORE_B64" | tr -d '[:space:]' | base64 -d > my-upload-key.jks
           if [ -f "debug.keystore.base64" ]; then
             base64 -d debug.keystore.base64 > debug.keystore
           fi
@@ -125,17 +161,41 @@ jobs:
       - name: Build Release APK & App Bundle
         env:
           KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
-          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: ./gradlew :app:assembleRelease :app:bundleRelease --no-daemon
 
-      - name: Upload Release artifacts
+      - name: Sign (v1/v2/v3) & verify Release APK
+        run: |
+          BUILD_TOOLS_DIR=$(ls -d "${ANDROID_HOME:-/usr/local/lib/android/sdk}"/build-tools/* 2>/dev/null | sort -V | tail -n 1)
+          APK_PATH="app/build/outputs/apk/release/app-release.apk"
+          if [ -x "$BUILD_TOOLS_DIR/apksigner" ]; then
+            "$BUILD_TOOLS_DIR/apksigner" sign \
+              --ks "${{ github.workspace }}/my-upload-key.jks" \
+              --ks-key-alias upload \
+              --ks-pass "env:STORE_PASSWORD" \
+              --key-pass "env:KEY_PASSWORD" \
+              --v1-signing-enabled true \
+              --v2-signing-enabled true \
+              --v3-signing-enabled true \
+              "$APK_PATH"
+            "$BUILD_TOOLS_DIR/apksigner" verify -v --print-certs "$APK_PATH"
+          fi
+          if [ -x "$BUILD_TOOLS_DIR/zipalign" ]; then
+            "$BUILD_TOOLS_DIR/zipalign" -c -p 4 "$APK_PATH"
+          fi
+
+      - name: Upload Release APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: kodebalok-release-artifacts
-          path: |
-            app/build/outputs/apk/release/app-release.apk
-            app/build/outputs/bundle/release/app-release.aab
+          name: kodebalok-release-apk
+          path: app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload Release AAB artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: kodebalok-release-aab
+          path: app/build/outputs/bundle/release/app-release.aab
           if-no-files-found: error
           retention-days: 30
 
