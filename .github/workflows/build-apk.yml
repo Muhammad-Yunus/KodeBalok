@@ -86,28 +86,41 @@ jobs:
           path: build-artifacts/debug/KodeBalok-debug.apk
           retention-days: 30
 
+      - name: Check release signing secrets
+        id: release_signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "available=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Validate Release signing secrets when release-only requested
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_type == 'release' && secrets.KEYSTORE_BASE64 == '' }}
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_type == 'release' && steps.release_signing.outputs.available != 'true' }}
         run: |
           echo "::error::Secrets KEYSTORE_BASE64, STORE_PASSWORD, and KEY_PASSWORD are required for release builds."
           exit 1
 
       - name: Build Signed Release APK
-        if: ${{ secrets.KEYSTORE_BASE64 != '' && (github.event_name != 'workflow_dispatch' || inputs.build_type == 'release' || inputs.build_type == 'both') }}
+        if: ${{ steps.release_signing.outputs.available == 'true' && (github.event_name != 'workflow_dispatch' || inputs.build_type == 'release' || inputs.build_type == 'both') }}
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
           KEYSTORE_PATH: ${{ runner.temp }}/my-upload-key.jks
         run: |
-          echo "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+          printf '%s' "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$KEYSTORE_PATH"
           ./gradlew :app:assembleRelease --no-daemon
           mkdir -p build-artifacts/release build-artifacts/all
           cp app/build/outputs/apk/release/*.apk build-artifacts/release/KodeBalok-release.apk
           cp build-artifacts/release/KodeBalok-release.apk build-artifacts/all/
 
       - name: Upload Release APK artifact
-        if: ${{ secrets.KEYSTORE_BASE64 != '' && (github.event_name != 'workflow_dispatch' || inputs.build_type == 'release' || inputs.build_type == 'both') }}
+        if: ${{ steps.release_signing.outputs.available == 'true' && (github.event_name != 'workflow_dispatch' || inputs.build_type == 'release' || inputs.build_type == 'both') }}
         uses: actions/upload-artifact@v4
         with:
           name: KodeBalok-release-apk
